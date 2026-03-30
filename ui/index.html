@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TCP vs UDP — Live Simulation</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --tcp: #2563eb;
+    --tcp-l: #dbeafe;
+    --tcp-m: #93c5fd;
+    --udp: #ea580c;
+    --udp-l: #ffedd5;
+    --udp-m: #fdba74;
+    --ack: #16a34a;
+    --drop: #dc2626;
+    --bg: #0f0f13;
+    --bg2: #18181f;
+    --bg3: #22222c;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.13);
+    --txt: #e8e8f0;
+    --txt2: #8888aa;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--txt);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .logo { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo span.tcp { color: var(--tcp-m); }
+  .logo span.vs  { color: var(--txt2); margin: 0 6px; font-weight: 400; }
+  .logo span.udp { color: var(--udp-m); }
+  .status-badge {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; font-family: var(--mono); color: var(--txt2);
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #4b5563; }
+  .status-dot.connected { background: var(--ack); box-shadow: 0 0 6px var(--ack); }
+
+  /* ── LAYOUT ── */
+  .app { display: grid; grid-template-columns: 1fr 320px; height: calc(100vh - 53px); }
+
+  /* ── LEFT ── */
+  .left { display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+
+  /* ── NETWORK CANVAS ── */
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 60% 40% at 50% 50%, rgba(37,99,235,0.04) 0%, transparent 70%);
+  }
+  #netcanvas { width: 100%; height: 100%; display: block; }
+
+  /* NODE cards */
+  .node-card {
+    position: absolute;
+    background: var(--bg2);
+    border: 1px solid var(--border2);
+    border-radius: 12px;
+    padding: 12px 16px;
+    min-width: 110px;
+    text-align: center;
+    transition: border-color .3s, box-shadow .3s;
+  }
+  .node-card.active-tcp { border-color: var(--tcp); box-shadow: 0 0 12px rgba(37,99,235,.25); }
+  .node-card.active-udp { border-color: var(--udp); box-shadow: 0 0 12px rgba(234,88,12,.25); }
+  .node-title { font-size: 13px; font-weight: 600; }
+  .node-ip { font-size: 10px; color: var(--txt2); font-family: var(--mono); margin-top: 3px; }
+  .node-ports { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .port-tag {
+    font-size: 10px; font-family: var(--mono); padding: 3px 7px;
+    border-radius: 4px; display: inline-block;
+  }
+  .port-tag.tcp { background: rgba(37,99,235,.15); color: var(--tcp-m); border: 0.5px solid rgba(37,99,235,.3); }
+  .port-tag.udp { background: rgba(234,88,12,.15); color: var(--udp-m); border: 0.5px solid rgba(234,88,12,.3); }
+
+  /* Router card */
+  .router-card {
+    position: absolute;
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 10px 14px;
+    text-align: center;
+    min-width: 90px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .router-icon { font-size: 22px; margin-bottom: 4px; }
+  .router-ip { font-size: 9px; color: var(--txt2); font-family: var(--mono); margin-top: 2px; }
+
+  /* Packet dots */
+  .pkt {
+    position: absolute;
+    border-radius: 50%;
+    width: 12px; height: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 600; color: white;
+    font-family: var(--mono);
+    pointer-events: none;
+    transition: none;
+    z-index: 20;
+  }
+  .pkt.tcp-pkt { background: var(--tcp); box-shadow: 0 0 8px rgba(37,99,235,.6); }
+  .pkt.udp-pkt { background: var(--udp); box-shadow: 0 0 8px rgba(234,88,12,.6); }
+  .pkt.ack-pkt { background: var(--ack); width:9px;height:9px; border-radius:3px; }
+  .pkt.lost-pkt { background: var(--drop); opacity:.4; }
+
+  /* Handshake overlay */
+  .hs-overlay {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,15,19,.9); border: 1px solid var(--tcp);
+    border-radius: 10px; padding: 8px 16px;
+    font-family: var(--mono); font-size: 11px; color: var(--tcp-m);
+    display: none; z-index: 30; white-space: nowrap;
+  }
+  .hs-overlay.show { display: block; }
+
+  /* ── CONTROLS ── */
+  .controls {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .ctrl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+  .ctrl-item label { display: block; font-size: 11px; color: var(--txt2); margin-bottom: 5px; font-family: var(--mono); }
+  .ctrl-item { display: flex; flex-direction: column; }
+  .range-row { display: flex; align-items: center; gap: 8px; }
+  .range-row input[type=range] { flex: 1; accent-color: var(--tcp); }
+  .range-val { font-size: 11px; font-family: var(--mono); color: var(--txt); min-width: 38px; }
+
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    padding: 8px 16px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    font-family: var(--sans);
+    border: 1px solid var(--border2); background: var(--bg3);
+    color: var(--txt); cursor: pointer; transition: all .15s;
+  }
+  .btn:hover { background: var(--bg2); border-color: rgba(255,255,255,.2); }
+  .btn:active { transform: scale(.97); }
+  .btn.tcp-btn { background: rgba(37,99,235,.15); color: var(--tcp-m); border-color: rgba(37,99,235,.4); }
+  .btn.tcp-btn:hover { background: rgba(37,99,235,.25); }
+  .btn.udp-btn { background: rgba(234,88,12,.15); color: var(--udp-m); border-color: rgba(234,88,12,.4); }
+  .btn.udp-btn:hover { background: rgba(234,88,12,.25); }
+  .btn.both-btn { background: rgba(255,255,255,.06); }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  /* ── RIGHT PANEL ── */
+  .right { display: flex; flex-direction: column; background: var(--bg2); overflow: hidden; }
+
+  /* Stats */
+  .stats-section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .section-title { font-size: 10px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--txt2); margin-bottom: 10px; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-box { background: var(--bg3); border-radius: 8px; padding: 10px 12px; }
+  .stat-name { font-size: 10px; color: var(--txt2); font-family: var(--mono); margin-bottom: 4px; }
+  .stat-num { font-size: 22px; font-weight: 800; font-family: var(--mono); line-height: 1; }
+  .stat-num.tcp { color: var(--tcp-m); }
+  .stat-num.udp { color: var(--udp-m); }
+  .stat-sub { font-size: 9px; color: var(--txt2); font-family: var(--mono); margin-top: 3px; }
+
+  /* Progress bars */
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .bar-label { font-size: 10px; font-family: var(--mono); width: 30px; }
+  .bar-track { flex: 1; height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width .5s ease; }
+  .bar-fill.tcp { background: var(--tcp); }
+  .bar-fill.udp { background: var(--udp); }
+  .bar-pct { font-size: 10px; font-family: var(--mono); color: var(--txt2); min-width: 32px; text-align: right; }
+
+  /* Compare table */
+  .compare-section { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .compare-table { width: 100%; border-collapse: collapse; }
+  .compare-table th { font-size: 10px; font-family: var(--mono); color: var(--txt2); padding: 4px 6px; text-align: center; font-weight: 400; }
+  .compare-table th.feat { text-align: left; }
+  .compare-table th.tcp-h { color: var(--tcp-m); }
+  .compare-table th.udp-h { color: var(--udp-m); }
+  .compare-table td { font-size: 11px; font-family: var(--mono); padding: 5px 6px; border-top: 1px solid var(--border); }
+  .compare-table td.feat { color: var(--txt2); }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 9px; font-weight: 600;
+  }
+  .badge.yes { background: rgba(22,163,74,.15); color: #4ade80; }
+  .badge.no  { background: rgba(220,38,38,.15); color: #f87171; }
+  .badge.t   { background: rgba(37,99,235,.15); color: var(--tcp-m); }
+  .badge.u   { background: rgba(234,88,12,.15); color: var(--udp-m); }
+
+  /* Log */
+  .log-section { flex: 1; display: flex; flex-direction: column; padding: 12px 16px; overflow: hidden; }
+  .log-inner { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+  .log-inner::-webkit-scrollbar { width: 3px; }
+  .log-inner::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+  .log-entry {
+    font-size: 10px; font-family: var(--mono); padding: 3px 7px;
+    border-radius: 4px; border-left: 2px solid transparent;
+    line-height: 1.5;
+  }
+  .log-entry.tcp  { border-color: var(--tcp); background: rgba(37,99,235,.08); color: var(--tcp-m); }
+  .log-entry.udp  { border-color: var(--udp); background: rgba(234,88,12,.08); color: var(--udp-m); }
+  .log-entry.ack  { border-color: var(--ack); background: rgba(22,163,74,.08); color: #4ade80; }
+  .log-entry.drop { border-color: var(--drop); background: rgba(220,38,38,.08); color: #f87171; }
+  .log-entry.sys  { border-color: var(--border2); color: var(--txt2); }
+
+  /* Connection status */
+  .conn-notice {
+    padding: 12px 16px; background: rgba(220,38,38,.1); border-bottom: 1px solid rgba(220,38,38,.2);
+    font-size: 11px; font-family: var(--mono); color: #f87171;
+    display: none;
+  }
+  .conn-notice.show { display: block; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="tcp">TCP</span><span class="vs">vs</span><span class="udp">UDP</span>
+    — Live Simulation
+  </div>
+  <div class="status-badge">
+    <div class="status-dot" id="conn-dot"></div>
+    <span id="conn-label">Connecting to bridge…</span>
+  </div>
+</header>
+
+<div class="app">
+  <!-- LEFT -->
+  <div class="left">
+    <div class="conn-notice" id="conn-notice">
+      ⚠ Bridge not connected. Start bridge.py, tcp_server.py, and udp_server.py first.
+      See README.md for instructions.
+    </div>
+
+    <!-- Network canvas -->
+    <div class="canvas-wrap" id="canvas-wrap">
+      <!-- Handshake notice -->
+      <div class="hs-overlay" id="hs-overlay">🤝 TCP 3-way handshake in progress…</div>
+
+      <!-- CLIENT node -->
+      <div class="node-card" id="node-client" style="left:40px; top:50%; transform:translateY(-50%);">
+        <div class="node-title">Client</div>
+        <div class="node-ip">192.168.1.2</div>
+        <div class="node-ports">
+          <span class="port-tag tcp">:52340 TCP</span>
+          <span class="port-tag udp">:62100 UDP</span>
+        </div>
+      </div>
+
+      <!-- ROUTER node -->
+      <div class="router-card" id="node-router" style="left:50%;top:50%;transform:translate(-50%,-50%);">
+        <div class="router-icon">⬡</div>
+        Router
+        <div class="router-ip">10.0.0.1</div>
+      </div>
+
+      <!-- SERVER node -->
+      <div class="node-card" id="node-server" style="right:40px; top:50%; transform:translateY(-50%);">
+        <div class="node-title">Server</div>
+        <div class="node-ip">192.168.1.1</div>
+        <div class="node-ports">
+          <span class="port-tag tcp">:9001 TCP</span>
+          <span class="port-tag udp">:9002 UDP</span>
+        </div>
+      </div>
+
+      <!-- SVG lane lines (drawn behind nodes) -->
+      <svg id="lane-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+        </defs>
+        <!-- drawn by JS -->
+      </svg>
+
+      <!-- Packet layer -->
+      <div id="pkt-layer" style="position:absolute;inset:0;pointer-events:none;z-index:10;"></div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <div class="ctrl-grid">
+        <div class="ctrl-item">
+          <label>packets to send</label>
+          <div class="range-row">
+            <input type="range" id="ctrl-pkts" min="1" max="20" value="8" oninput="this.nextElementSibling.textContent=this.value">
+            <span class="range-val">8</span>
+          </div>
+        </div>
+        <div class="ctrl-item">
+          <label>packet loss %</label>
+          <div class="range-row">
+            <input type="range" id="ctrl-loss" min="0" max="70" value="20" oninput="this.nextElementSibling.textContent=this.value+'%'">
+            <span class="range-val">20%</span>
+          </div>
+        </div>
+        <div class="ctrl-item">
+          <label>delay between pkts</label>
+          <div class="range-row">
+            <input type="range" id="ctrl-delay" min="50" max="1000" step="50" value="300" oninput="this.nextElementSibling.textContent=this.value+'ms'">
+            <span class="range-val">300ms</span>
+          </div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn tcp-btn" onclick="sendCmd('send_tcp')">▶ Run TCP</button>
+        <button class="btn udp-btn" onclick="sendCmd('send_udp')">▶ Run UDP</button>
+        <button class="btn both-btn" onclick="sendCmd('send_both')">⚡ Run Both</button>
+        <button class="btn" onclick="resetUI()">↺ Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right">
+    <!-- Stats -->
+    <div class="stats-section">
+      <div class="section-title">Live Stats</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-name">tcp sent</div>
+          <div class="stat-num tcp" id="st-tcp-sent">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-name">udp sent</div>
+          <div class="stat-num udp" id="st-udp-sent">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-name">tcp delivered</div>
+          <div class="stat-num tcp" id="st-tcp-del">0</div>
+          <div class="stat-sub" id="st-tcp-rtt">avg rtt —</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-name">udp delivered</div>
+          <div class="stat-num udp" id="st-udp-del">0</div>
+          <div class="stat-sub" id="st-udp-rtt">avg rtt —</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-name">tcp retransmits</div>
+          <div class="stat-num" id="st-tcp-ret" style="color:#94a3b8">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-name">udp lost</div>
+          <div class="stat-num" id="st-udp-lost" style="color:var(--drop)">0</div>
+        </div>
+      </div>
+
+      <!-- Delivery bars -->
+      <div style="margin-top:12px;">
+        <div class="bar-row">
+          <span class="bar-label" style="color:var(--tcp-m)">TCP</span>
+          <div class="bar-track"><div class="bar-fill tcp" id="bar-tcp" style="width:0%"></div></div>
+          <span class="bar-pct" id="bar-tcp-pct">—</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label" style="color:var(--udp-m)">UDP</span>
+          <div class="bar-track"><div class="bar-fill udp" id="bar-udp" style="width:0%"></div></div>
+          <span class="bar-pct" id="bar-udp-pct">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compare table -->
+    <div class="compare-section">
+      <div class="section-title">Protocol Comparison</div>
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th class="feat">Feature</th>
+            <th class="tcp-h">TCP</th>
+            <th class="udp-h">UDP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="feat">Connection</td>
+            <td style="text-align:center"><span class="badge t">3-way HS</span></td>
+            <td style="text-align:center"><span class="badge u">none</span></td>
+          </tr>
+          <tr>
+            <td class="feat">Reliability</td>
+            <td style="text-align:center"><span class="badge yes">✓ 100%</span></td>
+            <td style="text-align:center"><span class="badge no">best-effort</span></td>
+          </tr>
+          <tr>
+            <td class="feat">Ordering</td>
+            <td style="text-align:center"><span class="badge yes">✓ seq nos</span></td>
+            <td style="text-align:center"><span class="badge no">none</span></td>
+          </tr>
+          <tr>
+            <td class="feat">Error check</td>
+            <td style="text-align:center"><span class="badge yes">✓</span></td>
+            <td style="text-align:center"><span class="badge yes">✓</span></td>
+          </tr>
+          <tr>
+            <td class="feat">Speed</td>
+            <td style="text-align:center"><span class="badge t">slower</span></td>
+            <td style="text-align:center"><span class="badge u">faster</span></td>
+          </tr>
+          <tr>
+            <td class="feat">Overhead</td>
+            <td style="text-align:center" style="font-size:10px">20-byte hdr</td>
+            <td style="text-align:center" style="font-size:10px">8-byte hdr</td>
+          </tr>
+          <tr>
+            <td class="feat">Use cases</td>
+            <td style="font-size:9px;color:#93c5fd">HTTP/FTP/SSH</td>
+            <td style="font-size:9px;color:var(--udp-m)">DNS/VoIP/games</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Log -->
+    <div class="log-section">
+      <div class="section-title">Packet Log</div>
+      <div class="log-inner" id="log-inner">
+        <div class="log-entry sys">Waiting for simulation… start bridge.py first.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── WebSocket connection to bridge.py ────────────────────────────────────────
+let ws = null;
+let connected = false;
+const BRIDGE = 'ws://127.0.0.1:8765';
+
+function connect() {
+  ws = new WebSocket(BRIDGE);
+  ws.onopen = () => {
+    connected = true;
+    document.getElementById('conn-dot').className = 'status-dot connected';
+    document.getElementById('conn-label').textContent = 'Bridge connected';
+    document.getElementById('conn-notice').classList.remove('show');
+    addLog('sys', 'Connected to bridge server');
+  };
+  ws.onclose = () => {
+    connected = false;
+    document.getElementById('conn-dot').className = 'status-dot';
+    document.getElementById('conn-label').textContent = 'Bridge disconnected — retry in 3s';
+    document.getElementById('conn-notice').classList.add('show');
+    setTimeout(connect, 3000);
+  };
+  ws.onerror = () => {
+    document.getElementById('conn-notice').classList.add('show');
+  };
+  ws.onmessage = (e) => {
+    try { handleEvent(JSON.parse(e.data)); } catch(ex) {}
+  };
+}
+connect();
+
+function sendCmd(action) {
+  if (!connected) { addLog('sys', 'Not connected to bridge — start bridge.py'); return; }
+  const cmd = {
+    action,
+    packets: parseInt(document.getElementById('ctrl-pkts').value),
+    loss: parseInt(document.getElementById('ctrl-loss').value),
+    delay: parseInt(document.getElementById('ctrl-delay').value)
+  };
+  ws.send(JSON.stringify(cmd));
+  addLog('sys', `→ Sent command: ${action} (${cmd.packets} packets, ${cmd.loss}% loss, ${cmd.delay}ms delay)`);
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+const S = { tcpSent:0, tcpDel:0, tcpRet:0, udpSent:0, udpDel:0, udpLost:0 };
+
+function handleEvent(e) {
+  const {event, data} = e;
+
+  if (event === 'log') {
+    addLog(data.proto, data.msg);
+  }
+
+  if (event === 'packet') {
+    animatePacket(data);
+    if (data.proto==='tcp' && data.phase==='send') { S.tcpSent++; updateStats(); }
+    if (data.proto==='udp' && data.phase==='send') { S.udpSent++; updateStats(); }
+    if (data.proto==='udp' && data.phase==='lost') { S.udpLost++; updateStats(); }
+    if (data.proto==='tcp' && data.phase==='ack')  { S.tcpDel++;  updateStats(); }
+    if (data.proto==='udp' && data.phase==='recv') { S.udpDel++;  updateStats(); }
+    pulseNode(data.proto);
+  }
+
+  if (event === 'retransmit') { S.tcpRet++; updateStats(); }
+
+  if (event === 'stats') {
+    if (data.proto==='tcp') {
+      document.getElementById('st-tcp-rtt').textContent = `avg rtt ${data.avg_rtt}ms`;
+      document.getElementById('bar-tcp').style.width = '100%';
+      document.getElementById('bar-tcp-pct').textContent = '100%';
+    }
+    if (data.proto==='udp') {
+      document.getElementById('st-udp-rtt').textContent = `avg rtt ${data.avg_rtt}ms`;
+      const pct = data.delivery_pct || 0;
+      document.getElementById('bar-udp').style.width = pct+'%';
+      document.getElementById('bar-udp-pct').textContent = pct+'%';
+    }
+  }
+
+  if (event === 'handshake') {
+    const el = document.getElementById('hs-overlay');
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2000);
+  }
+}
+
+function updateStats() {
+  document.getElementById('st-tcp-sent').textContent = S.tcpSent;
+  document.getElementById('st-tcp-del').textContent  = S.tcpDel;
+  document.getElementById('st-tcp-ret').textContent  = S.tcpRet;
+  document.getElementById('st-udp-sent').textContent = S.udpSent;
+  document.getElementById('st-udp-del').textContent  = S.udpDel;
+  document.getElementById('st-udp-lost').textContent = S.udpLost;
+}
+
+function resetUI() {
+  Object.keys(S).forEach(k => S[k]=0);
+  updateStats();
+  document.getElementById('log-inner').innerHTML = '<div class="log-entry sys">Stats reset.</div>';
+  ['bar-tcp','bar-udp'].forEach(id => document.getElementById(id).style.width='0%');
+  ['bar-tcp-pct','bar-udp-pct'].forEach(id => document.getElementById(id).textContent='—');
+  ['st-tcp-rtt','st-udp-rtt'].forEach(id => document.getElementById(id).textContent='avg rtt —');
+  document.getElementById('pkt-layer').innerHTML='';
+  ['node-client','node-server'].forEach(id => {
+    document.getElementById(id).classList.remove('active-tcp','active-udp');
+  });
+}
+
+// ── Log ───────────────────────────────────────────────────────────────────────
+function addLog(proto, msg) {
+  const el = document.createElement('div');
+  el.className = 'log-entry ' + (proto||'sys');
+  const ts = new Date().toTimeString().slice(0,8);
+  el.textContent = ts + '  ' + msg;
+  const log = document.getElementById('log-inner');
+  log.prepend(el);
+  while (log.children.length > 80) log.removeChild(log.lastChild);
+}
+
+// ── Packet animation ──────────────────────────────────────────────────────────
+function getNodeCenter(id) {
+  const wrap = document.getElementById('canvas-wrap');
+  const node = document.getElementById(id);
+  const wr = wrap.getBoundingClientRect();
+  const nr = node.getBoundingClientRect();
+  return {
+    x: nr.left - wr.left + nr.width/2,
+    y: nr.top  - wr.top  + nr.height/2
+  };
+}
+
+function animatePacket(data) {
+  const wrap = document.getElementById('canvas-wrap');
+  const layer = document.getElementById('pkt-layer');
+
+  const client = getNodeCenter('node-client');
+  const server = getNodeCenter('node-server');
+  const router = getNodeCenter('node-router');
+
+  let cls = data.proto === 'tcp' ? 'pkt tcp-pkt' : 'pkt udp-pkt';
+  let fromPt, midPt, toPt;
+  let label = data.seq || '';
+  const dur = 600; // ms
+
+  if (data.phase === 'send' || data.phase === 'lost') {
+    fromPt = client; midPt = router; toPt = server;
+    if (data.phase === 'lost') cls = 'pkt lost-pkt';
+  } else if (data.phase === 'ack') {
+    cls = 'pkt ack-pkt'; label = '✓'; fromPt = server; midPt = router; toPt = client;
+  } else if (data.phase === 'recv') {
+    fromPt = server; midPt = router; toPt = client;
+  } else return;
+
+  // First leg: from → mid
+  movePkt(layer, cls, label, fromPt, midPt, dur, () => {
+    if (data.phase === 'lost') return; // disappear
+    // Second leg: mid → to
+    movePkt(layer, cls, label, midPt, toPt, dur, null);
+  });
+}
+
+function movePkt(layer, cls, label, from, to, dur, cb) {
+  const dot = document.createElement('div');
+  dot.className = cls;
+  dot.textContent = label;
+  dot.style.left = (from.x - 6) + 'px';
+  dot.style.top  = (from.y - 6) + 'px';
+  layer.appendChild(dot);
+
+  let start = null;
+  function step(ts) {
+    if (!start) start = ts;
+    const t = Math.min((ts - start) / dur, 1);
+    const ease = t < 0.5 ? 2*t*t : -1+(4-2*t)*t; // ease-in-out
+    const x = from.x + (to.x - from.x) * ease;
+    const y = from.y + (to.y - from.y) * ease;
+    dot.style.left = (x-6)+'px';
+    dot.style.top  = (y-6)+'px';
+    if (t < 1) requestAnimationFrame(step);
+    else {
+      dot.remove();
+      if (cb) cb();
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+function pulseNode(proto) {
+  ['node-client','node-server'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.add('active-'+proto);
+    clearTimeout(el._ptimer);
+    el._ptimer = setTimeout(() => el.classList.remove('active-'+proto), 800);
+  });
+}
+
+// ── Draw lane SVG ─────────────────────────────────────────────────────────────
+function drawLanes() {
+  const wrap = document.getElementById('canvas-wrap');
+  const svg = document.getElementById('lane-svg');
+  const client = getNodeCenter('node-client');
+  const server = getNodeCenter('node-server');
+  const router = getNodeCenter('node-router');
+
+  const wr = wrap.getBoundingClientRect();
+  const tcpOff = -18, udpOff = 18;
+
+  svg.innerHTML = `
+    <line x1="${client.x}" y1="${client.y+tcpOff}" x2="${router.x}" y2="${router.y+tcpOff}"
+      stroke="rgba(37,99,235,0.2)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <line x1="${router.x}" y1="${router.y+tcpOff}" x2="${server.x}" y2="${server.y+tcpOff}"
+      stroke="rgba(37,99,235,0.2)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <line x1="${client.x}" y1="${client.y+udpOff}" x2="${router.x}" y2="${router.y+udpOff}"
+      stroke="rgba(234,88,12,0.2)" stroke-width="1.5" stroke-dasharray="3 4"/>
+    <line x1="${router.x}" y1="${router.y+udpOff}" x2="${server.x}" y2="${server.y+udpOff}"
+      stroke="rgba(234,88,12,0.2)" stroke-width="1.5" stroke-dasharray="3 4"/>
+    <text x="${(client.x+router.x)/2}" y="${client.y+tcpOff-8}"
+      fill="rgba(37,99,235,0.4)" font-size="9" font-family="monospace" text-anchor="middle">TCP lane</text>
+    <text x="${(router.x+server.x)/2}" y="${client.y+udpOff+18}"
+      fill="rgba(234,88,12,0.4)" font-size="9" font-family="monospace" text-anchor="middle">UDP lane</text>
+  `;
+}
+
+window.addEventListener('resize', drawLanes);
+setTimeout(drawLanes, 100);
+</script>
+</body>
+</html>
